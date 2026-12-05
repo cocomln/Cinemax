@@ -1,19 +1,31 @@
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-import joblib
-import numpy as np
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import Ridge
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 from app.core.config import settings
 from app.ml.features import (
     FEATURE_NAMES,
     extract_features_at_timestamp,
     extract_title_features,
 )
+
+try:
+    import joblib
+    import numpy as np
+    from sklearn.ensemble import RandomForestRegressor
+    from sklearn.linear_model import Ridge
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+    HAS_ML_LIBS = True
+except ImportError:
+    joblib = None  # type: ignore
+    np = None  # type: ignore
+    RandomForestRegressor = None  # type: ignore
+    Ridge = None  # type: ignore
+    Pipeline = None  # type: ignore
+    StandardScaler = None  # type: ignore
+    HAS_ML_LIBS = False
 
 
 class PredictionEngine:
@@ -31,8 +43,10 @@ class PredictionEngine:
         self.artifact_path = self.models_dir / "popularity_forecaster.joblib"
         self.metadata_path = self.models_dir / "model_metadata.json"
 
-        self.model: Any = Pipeline(
-            [("scaler", StandardScaler()), ("regressor", Ridge(alpha=1.0))]
+        self.model: Any = (
+            Pipeline([("scaler", StandardScaler()), ("regressor", Ridge(alpha=1.0))])
+            if HAS_ML_LIBS
+            else None
         )
         self.selected_algorithm: str = "baseline_heuristic"
         self.is_trained: bool = False
@@ -47,7 +61,7 @@ class PredictionEngine:
         self._load_persisted_model()
 
     def _load_persisted_model(self) -> None:
-        if self.artifact_path.exists() and self.metadata_path.exists():
+        if HAS_ML_LIBS and self.artifact_path.exists() and self.metadata_path.exists():
             try:
                 self.model = joblib.load(self.artifact_path)
                 with open(self.metadata_path, "r", encoding="utf-8") as f:
@@ -91,11 +105,13 @@ class PredictionEngine:
         titles: list[Any],
         horizon_days: int = 7,
         tolerance_days: int = 2,
-    ) -> tuple[np.ndarray, np.ndarray, list[datetime]]:
+    ) -> tuple[Any, Any, list[datetime]]:
         """
         Prepare strictly time-ordered (X, y, timestamps) pairs from real
         HistoricalObservation records without future data leakage.
         """
+        if not HAS_ML_LIBS:
+            return [], [], []
         X_rows: list[list[float]] = []
         y_vals: list[float] = []
         anchor_times: list[datetime] = []
@@ -156,13 +172,18 @@ class PredictionEngine:
         return X_arr, y_arr, ordered_times
 
     def train_and_evaluate(
-        self, X: np.ndarray, y: np.ndarray
+        self, X: Any, y: Any
     ) -> dict[str, Any]:
         """
         Train both Ridge Regression and Random Forest Regressor on chronologically ordered
         observations, evaluate on a temporal holdout split, select the stronger model,
         and persist the versioned model artifact.
         """
+        if not HAS_ML_LIBS:
+            return {
+                "trained": False,
+                "reason": "scikit-learn/numpy not installed in lightweight API runtime; ML training runs in GitHub Actions.",
+            }
         n_samples = len(X)
         if n_samples < settings.MIN_TRAINING_SAMPLES:
             return {
@@ -241,7 +262,7 @@ class PredictionEngine:
             "evaluation_summary": eval_results,
         }
 
-    def train_model(self, X_train: np.ndarray, y_train: np.ndarray) -> bool:
+    def train_model(self, X_train: Any, y_train: Any) -> bool:
         """Backwards-compatible training method returning boolean status."""
         res = self.train_and_evaluate(X_train, y_train)
         return bool(res.get("trained"))
@@ -322,7 +343,7 @@ class PredictionEngine:
                 "contributing_factors": {"Insufficient Historical Signals": 0.0},
             }
 
-        if not self.is_trained:
+        if not self.is_trained or not HAS_ML_LIBS:
             return self.baseline_predict_7d(feat)
 
         try:
@@ -344,7 +365,7 @@ class PredictionEngine:
                     if abs(impact) >= 0.2:
                         contributions[name.replace("_", " ").title()] = round(impact, 2)
                 margin = max(2.5, base_rmse * 1.96)
-            elif isinstance(self.model, RandomForestRegressor):
+            elif RandomForestRegressor is not None and isinstance(self.model, RandomForestRegressor):
                 tree_preds = np.array(
                     [tree.predict(x_vec)[0] for tree in self.model.estimators_]
                 )

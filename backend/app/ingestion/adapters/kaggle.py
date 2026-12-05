@@ -2,20 +2,34 @@ import json
 from pathlib import Path
 from datetime import datetime
 from typing import Any
-import pandas as pd
 from app.ingestion.base import BaseProvider
 from app.core.config import settings
 
+try:
+    import pandas as pd
+    HAS_PANDAS = True
+except ImportError:
+    pd = None  # type: ignore
+    HAS_PANDAS = False
+
+
+def _is_na(val: Any) -> bool:
+    if val is None:
+        return True
+    if HAS_PANDAS:
+        return bool(pd.isna(val))
+    return val != val  # NaN check for float
+
 
 def _safe_str(val: Any) -> str | None:
-    if val is None or pd.isna(val):
+    if _is_na(val):
         return None
     s = str(val).strip()
     return s or None
 
 
 def _safe_int(val: Any) -> int | None:
-    if val is None or pd.isna(val):
+    if _is_na(val):
         return None
     try:
         return int(float(val))
@@ -24,7 +38,7 @@ def _safe_int(val: Any) -> int | None:
 
 
 def _safe_float(val: Any) -> float | None:
-    if val is None or pd.isna(val):
+    if _is_na(val):
         return None
     try:
         return float(val)
@@ -84,7 +98,9 @@ class KaggleDatasetImporter(BaseProvider):
         with open(self.catalog_registry_file, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
 
-    def _load_dataframe(self, file_path: Path) -> pd.DataFrame | None:
+    def _load_dataframe(self, file_path: Path):
+        if not HAS_PANDAS:
+            return None
         suffix = file_path.suffix.lower()
         if suffix == ".csv":
             return pd.read_csv(file_path)
@@ -101,6 +117,11 @@ class KaggleDatasetImporter(BaseProvider):
         """
         Scan datasets_dir for CSV, JSON, and Parquet files and import parsed records.
         """
+        if not HAS_PANDAS:
+            self.record_failure(
+                "pandas not installed in lightweight API runtime; Kaggle batch imports execute in GitHub Actions."
+            )
+            return []
         imported_titles: list[dict[str, Any]] = []
         seen_keys: set[tuple[str, str]] = set()
         try:

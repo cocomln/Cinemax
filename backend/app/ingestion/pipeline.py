@@ -423,6 +423,126 @@ class IngestionPipeline:
             if should_close:
                 db.close()
 
+    async def run_fast_bootstrap(self, db: Session | None = None) -> dict[str, Any]:
+        """
+        Lightweight concurrent catalog bootstrap (~2s) for serverless cold starts when
+        an ephemeral SQLite database has 0 titles. Never runs when titles already exist.
+        """
+        should_close = False
+        if db is None:
+            db = SessionLocal()
+            should_close = True
+
+        now_utc = datetime.utcnow()
+        today_start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+        try:
+            if db.query(Title).count() > 0:
+                return {"status": "skipped", "reason": "Catalog already populated."}
+
+            results = await asyncio.gather(
+                registry.anilist.fetch_catalog(limit=12),
+                registry.wikidata.fetch_catalog(limit=12),
+                registry.tvmaze.fetch_catalog(limit=5),
+                return_exceptions=True,
+            )
+            providers = ["AniList", "Wikidata", "TVmaze"]
+            synced: list[str] = []
+            for pname, res in zip(providers, results):
+                if isinstance(res, list) and res:
+                    for item in res:
+                        self._upsert_title_and_relations(
+                            db, item, provider_name=pname, now_utc=now_utc
+                        )
+                    synced.append(pname)
+                    self._update_registry_entry(db, pname, True)
+
+            db.commit()
+
+            all_titles = (
+                db.query(Title)
+                .options(
+                    selectinload(Title.historical_observations),
+                    selectinload(Title.social_metrics),
+                    selectinload(Title.ratings),
+                )
+                .all()
+            )
+            for title in all_titles:
+                pop_res = compute_title_popularity_from_db(db, title, now_utc=now_utc)
+                title.current_popularity_score = pop_res["total_score"]
+                title.popularity_growth_velocity = pop_res["growth_velocity_pct"]
+                title.popularity_source_coverage = pop_res["source_coverage"]
+
+                db.add(
+                    HistoricalObservation(
+                        title_id=title.id,
+                        metric_name="popularity_score",
+                        metric_value=pop_res["total_score"],
+                        observation_window="24h",
+                        timestamp=now_utc,
+                        source="cinemax_multi_source",
+                        confidence=pop_res["source_coverage"],
+                        data_quality_status=(
+                            "verified"
+                            if pop_res["has_sufficient_data"]
+                            else "insufficient_data"
+                        ),
+                    )
+                )
+                db.add(
+                    HistoricalObservation(
+                        title_id=title.id,
+                        metric_name="mention_count",
+                        metric_value=float(pop_res["recent_mentions"]),
+                        observation_window="24h",
+                        timestamp=now_utc,
+                        source="cinemax_multi_source",
+                        confidence=pop_res["source_coverage"],
+                        data_quality_status=(
+                            "verified"
+                            if pop_res["has_sufficient_data"]
+                            else "insufficient_data"
+                        ),
+                    )
+                )
+
+                pred_res = prediction_engine.predict_7d(
+                    title,
+                    historical_observations=title.historical_observations,
+                    social_metrics=title.social_metrics,
+                )
+                db.add(
+                    Prediction(
+                        title_id=title.id,
+                        horizon_days=7,
+                        target_metric="popularity_score",
+                        current_score=float(title.current_popularity_score or 0.0),
+                        predicted_score=pred_res["predicted_score"],
+                        predicted_change=pred_res["predicted_change"],
+                        uncertainty_lower=pred_res["uncertainty_lower"],
+                        uncertainty_upper=pred_res["uncertainty_upper"],
+                        model_version=pred_res["model_version"],
+                        forecast_status=pred_res["forecast_status"],
+                        contributing_factors_json=json.dumps(
+                            pred_res["contributing_factors"]
+                        ),
+                    )
+                )
+
+            db.commit()
+            return {
+                "status": "bootstrapped",
+                "titles_processed": len(all_titles),
+                "sources_synced": synced,
+            }
+        except Exception as exc:
+            db.rollback()
+            logger.warning(f"Serverless fast bootstrap skipped: {exc}")
+            return {"status": "error", "error": str(exc)}
+        finally:
+            if should_close:
+                db.close()
+
     def _upsert_title_and_relations(
         self,
         db: Session,
