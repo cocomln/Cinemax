@@ -439,11 +439,14 @@ class IngestionPipeline:
             if db.query(Title).count() > 0:
                 return {"status": "skipped", "reason": "Catalog already populated."}
 
-            results = await asyncio.gather(
-                registry.anilist.fetch_catalog(limit=12),
-                registry.wikidata.fetch_catalog(limit=12),
-                registry.tvmaze.fetch_catalog(limit=5),
-                return_exceptions=True,
+            results = await asyncio.wait_for(
+                asyncio.gather(
+                    registry.anilist.fetch_catalog(limit=12),
+                    registry.wikidata.fetch_catalog(limit=12),
+                    registry.tvmaze.fetch_catalog(limit=5),
+                    return_exceptions=True,
+                ),
+                timeout=6.0,
             )
             providers = ["AniList", "Wikidata", "TVmaze"]
             synced: list[str] = []

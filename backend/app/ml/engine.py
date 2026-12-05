@@ -39,7 +39,10 @@ class PredictionEngine:
 
     def __init__(self, models_dir: Path | None = None):
         self.models_dir = models_dir or settings.MODELS_DIR
-        self.models_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.models_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
         self.artifact_path = self.models_dir / "popularity_forecaster.joblib"
         self.metadata_path = self.models_dir / "model_metadata.json"
 

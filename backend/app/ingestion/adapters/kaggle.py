@@ -55,7 +55,10 @@ class KaggleDatasetImporter(BaseProvider):
     def __init__(self, datasets_dir: Path | None = None):
         super().__init__(name="Kaggle Dataset Importer", cost_status="Zero-Cost (Free)")
         self.datasets_dir = datasets_dir or (settings.DATA_DIR / "kaggle")
-        self.datasets_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.datasets_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
         self.catalog_registry_file = self.datasets_dir / "dataset_manifest.json"
 
     def verify_credentials(self) -> tuple[bool, str]:

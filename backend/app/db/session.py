@@ -1,5 +1,6 @@
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine, make_url
@@ -29,7 +30,8 @@ def build_engine(raw_url: str | None = None) -> tuple[Engine, str]:
             and url_obj.database != ":memory:"
             and (os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
         ):
-            tmp_db = Path("/tmp/cinemax.db")
+            tmp_db = Path(tempfile.gettempdir()) / "cinemax" / "cinemax.db"
+            tmp_db.parent.mkdir(parents=True, exist_ok=True)
             if not tmp_db.exists():
                 bundled = settings.BASE_DIR / "cinemax.db"
                 if bundled.exists():

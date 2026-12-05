@@ -24,7 +24,10 @@ def resolve_database_url(
     """
     if raw_url is None or not raw_url.strip():
         sqlite_path = Path(default_sqlite_path).resolve()
-        sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
         return make_url(f"sqlite:///{sqlite_path.as_posix()}"), True
 
     cleaned = raw_url.strip()

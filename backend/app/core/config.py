@@ -1,15 +1,22 @@
 import os
+import tempfile
 from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 from app.core.db_url import resolve_database_url, mask_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-DATA_DIR = BASE_DIR / "data"
-MODELS_DIR = BASE_DIR / "models_store"
-DEFAULT_SQLITE_PATH = BASE_DIR / "cinemax.db"
+IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+WRITABLE_DIR = (Path(tempfile.gettempdir()) / "cinemax") if IS_SERVERLESS else BASE_DIR
 
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-MODELS_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR = WRITABLE_DIR / "data"
+MODELS_DIR = WRITABLE_DIR / "models_store"
+DEFAULT_SQLITE_PATH = WRITABLE_DIR / "cinemax.db"
+
+for _d in (WRITABLE_DIR, DATA_DIR, MODELS_DIR):
+    try:
+        _d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
 
 
 class Settings(BaseModel):
