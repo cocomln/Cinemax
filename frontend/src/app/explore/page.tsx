@@ -2,8 +2,29 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, Filter, Compass, ArrowUpRight, ArrowDownRight, Film, Tv, PlayCircle, AlertCircle, RefreshCw } from "lucide-react";
+import {
+  Search,
+  Compass,
+  ArrowUpRight,
+  ArrowDownRight,
+  AlertCircle,
+  RefreshCw,
+} from "lucide-react";
 import { fetchTitles, TitleSummary } from "@/lib/api";
+
+const POPULAR_GENRES = [
+  "",
+  "Action",
+  "Adventure",
+  "Comedy",
+  "Drama",
+  "Fantasy",
+  "Horror",
+  "Mystery",
+  "Romance",
+  "Sci-Fi",
+  "Thriller",
+];
 
 export default function ExplorePage() {
   const [titles, setTitles] = useState<TitleSummary[]>([]);
@@ -12,17 +33,22 @@ export default function ExplorePage() {
   const [search, setSearch] = useState("");
   const [selectedType, setSelectedType] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [selectedGenre, setSelectedGenre] = useState<string>("");
   const [yearFrom, setYearFrom] = useState<number>(1995);
+  const [yearTo, setYearTo] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("popularity");
 
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
+      const parsedYearTo = yearTo.trim() ? Number(yearTo) : undefined;
       const data = await fetchTitles({
         type: selectedType === "all" ? undefined : selectedType,
         status: selectedStatus === "all" ? undefined : selectedStatus,
         year_from: yearFrom,
+        year_to: parsedYearTo && !Number.isNaN(parsedYearTo) ? parsedYearTo : undefined,
+        genre: selectedGenre || undefined,
         search: search || undefined,
         sort_by: sortBy,
         limit: 100,
@@ -42,7 +68,8 @@ export default function ExplorePage() {
       load();
     }, 250);
     return () => clearTimeout(timer);
-  }, [selectedType, selectedStatus, yearFrom, search, sortBy]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedType, selectedStatus, selectedGenre, yearFrom, yearTo, search, sortBy]);
 
   return (
     <div className="space-y-8">
@@ -71,10 +98,9 @@ export default function ExplorePage() {
           />
         </div>
 
-        {/* Filter Pills */}
+        {/* Category & Status Pills */}
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-800">
-          {/* Category */}
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-slate-400 font-semibold mr-1">Category:</span>
             {[
               { id: "all", label: "All" },
@@ -96,13 +122,13 @@ export default function ExplorePage() {
             ))}
           </div>
 
-          {/* Status */}
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-slate-400 font-semibold mr-1">Status:</span>
             {[
               { id: "all", label: "All" },
               { id: "released", label: "Released" },
               { id: "ongoing", label: "Ongoing" },
+              { id: "completed", label: "Completed" },
               { id: "upcoming", label: "Upcoming" },
             ].map((s) => (
               <button
@@ -118,9 +144,53 @@ export default function ExplorePage() {
               </button>
             ))}
           </div>
+        </div>
 
-          {/* Sort By */}
-          <div className="flex items-center gap-2 text-xs">
+        {/* Genre, Year Range, and Sort Row */}
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-800/80 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400 font-semibold">Genre:</span>
+              <select
+                value={selectedGenre}
+                onChange={(e) => setSelectedGenre(e.target.value)}
+                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500"
+              >
+                <option value="">All Genres</option>
+                {POPULAR_GENRES.filter(Boolean).map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400 font-semibold">Years:</span>
+              <input
+                type="number"
+                min={1995}
+                max={2030}
+                value={yearFrom}
+                onChange={(e) => setYearFrom(Math.max(1995, Number(e.target.value) || 1995))}
+                className="w-20 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-blue-500"
+                aria-label="Release year from"
+              />
+              <span className="text-slate-500">to</span>
+              <input
+                type="number"
+                min={1995}
+                max={2035}
+                placeholder="Present"
+                value={yearTo}
+                onChange={(e) => setYearTo(e.target.value)}
+                className="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-blue-500"
+                aria-label="Release year to"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
             <span className="text-slate-400 font-semibold">Sort:</span>
             <select
               value={sortBy}
@@ -130,12 +200,13 @@ export default function ExplorePage() {
               <option value="popularity">Popularity Score</option>
               <option value="velocity">Growth Velocity</option>
               <option value="release_date">Release Date</option>
+              <option value="rating">Highest Normalized Rating</option>
             </select>
           </div>
         </div>
       </div>
 
-      {/* Results Count (only if not error) */}
+      {/* Results Count */}
       {!error && (
         <div className="text-xs text-slate-400 font-mono">
           Showing <strong>{titles.length}</strong> matching titles

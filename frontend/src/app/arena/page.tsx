@@ -2,30 +2,51 @@
 
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
 import {
-  Trophy, Sparkles, Lock, Clock, CheckCircle2, AlertCircle,
-  HelpCircle, ArrowRight, Award, User
+  Trophy,
+  Sparkles,
+  Lock,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Award,
+  User,
 } from "lucide-react";
 import {
-  fetchTitles, fetchTitleDetail, submitArenaGuess,
-  fetchUserGuesses, fetchLeaderboard, TitleSummary
+  fetchTitles,
+  fetchTitleDetail,
+  submitArenaGuess,
+  fetchUserGuesses,
+  fetchLeaderboard,
+  TitleSummary,
+  LeaderboardEntry,
 } from "@/lib/api";
 
 function ArenaContent() {
   const searchParams = useSearchParams();
   const preselectedTitleId = searchParams.get("title_id");
 
+  const [playerHandle, setPlayerHandle] = useState<string>("player_1");
   const [titles, setTitles] = useState<TitleSummary[]>([]);
   const [selectedTitleId, setSelectedTitleId] = useState<string>("");
   const [selectedTitle, setSelectedTitle] = useState<any>(null);
   const [guessValue, setGuessValue] = useState<number>(50);
   const [userGuesses, setUserGuesses] = useState<any[]>([]);
-  const [leaderboard, setLeaderboard] = useState<any[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem("cinemax_arena_player")
+        : null;
+    if (saved && saved.trim()) {
+      setPlayerHandle(saved.trim());
+    }
+  }, []);
 
   useEffect(() => {
     setLoadError(null);
@@ -41,31 +62,50 @@ function ArenaContent() {
       .catch((err) => {
         setLoadError(err.message || "Failed to load titles from the backend service.");
       });
-
-    loadUserData();
   }, [preselectedTitleId]);
 
   useEffect(() => {
     if (selectedTitleId) {
-      fetchTitleDetail(selectedTitleId).then((t) => {
-        setSelectedTitle(t);
-        if (t?.current_popularity_score) {
-          setGuessValue(Math.round(t.current_popularity_score));
-        }
-      });
+      fetchTitleDetail(selectedTitleId)
+        .then((t) => {
+          setSelectedTitle(t);
+          if (t?.current_popularity_score !== undefined && t.current_popularity_score !== null) {
+            setGuessValue(Math.round(t.current_popularity_score));
+          }
+        })
+        .catch(() => setSelectedTitle(null));
     }
   }, [selectedTitleId]);
 
-  async function loadUserData() {
-    const guesses = await fetchUserGuesses("arena_player_1");
-    setUserGuesses(guesses);
-    const lead = await fetchLeaderboard();
-    setLeaderboard(lead);
+  async function loadUserData(handle: string) {
+    try {
+      const [guesses, lead] = await Promise.all([
+        fetchUserGuesses(handle),
+        fetchLeaderboard(),
+      ]);
+      setUserGuesses(guesses);
+      setLeaderboard(lead);
+    } catch (err: any) {
+      setLoadError((prev) => prev || err.message || "Failed to load arena records.");
+    }
+  }
+
+  useEffect(() => {
+    if (playerHandle.trim()) {
+      loadUserData(playerHandle.trim());
+    }
+  }, [playerHandle]);
+
+  function handlePlayerChange(val: string) {
+    setPlayerHandle(val);
+    if (typeof window !== "undefined" && val.trim()) {
+      window.localStorage.setItem("cinemax_arena_player", val.trim());
+    }
   }
 
   async function handleSubmitGuess(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedTitleId) return;
+    if (!selectedTitleId || !playerHandle.trim()) return;
 
     setSubmitting(true);
     setSubmitError(null);
@@ -75,10 +115,13 @@ function ArenaContent() {
       await submitArenaGuess({
         title_id: selectedTitleId,
         predicted_score: guessValue,
-        user_session_id: "arena_player_1",
+        user_session_id: playerHandle.trim(),
+        horizon_days: 7,
       });
-      setSubmitSuccess(`Your prediction of ${guessValue} for "${selectedTitle?.canonical_title}" is officially locked!`);
-      loadUserData();
+      setSubmitSuccess(
+        `Your prediction of ${guessValue} for "${selectedTitle?.canonical_title}" is officially locked!`
+      );
+      await loadUserData(playerHandle.trim());
     } catch (err: any) {
       setSubmitError(err.message || "Failed to submit prediction");
     } finally {
@@ -99,7 +142,7 @@ function ArenaContent() {
             Cinemax Prediction Arena
           </h1>
           <p className="text-slate-300 text-sm leading-relaxed">
-            Test your entertainment intuition! Guess where a movie, anime, or series' popularity score will land after 7 days. Once submitted, guesses are permanently locked until the target window is evaluated.
+            Test your entertainment intuition! Guess where a movie, anime, or series&apos; popularity score will land after 7 days. Once submitted, guesses are permanently locked until the target window is evaluated.
           </p>
         </div>
       </div>
@@ -119,10 +162,26 @@ function ArenaContent() {
         {/* Game Form (Left 2 cols) */}
         <div className="lg:col-span-2 space-y-6">
           <form onSubmit={handleSubmitGuess} className="glass-panel rounded-2xl p-6 md:p-8 border border-cinemax-border space-y-6">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-yellow-400" />
-              Lock in Your 7-Day Forecast
-            </h2>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-yellow-400" />
+                Lock in Your 7-Day Forecast
+              </h2>
+
+              {/* Player Handle */}
+              <div className="flex items-center gap-2 text-xs">
+                <User className="w-3.5 h-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={playerHandle}
+                  onChange={(e) => handlePlayerChange(e.target.value)}
+                  placeholder="Player handle"
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs font-mono focus:outline-none focus:border-yellow-400 w-36"
+                  aria-label="Player Handle"
+                />
+              </div>
+            </div>
 
             {/* Title Selector */}
             <div className="space-y-2">
@@ -132,13 +191,18 @@ function ArenaContent() {
               <select
                 value={selectedTitleId}
                 onChange={(e) => setSelectedTitleId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-yellow-400"
+                disabled={titles.length === 0}
+                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-yellow-400 disabled:opacity-50"
               >
-                {titles.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.canonical_title} ({t.type.replace("_", " ")}, Pop: {t.current_popularity_score?.toFixed(1)})
-                  </option>
-                ))}
+                {titles.length === 0 ? (
+                  <option value="">No titles loaded</option>
+                ) : (
+                  titles.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.canonical_title} ({t.type.replace("_", " ")}, Pop: {t.current_popularity_score?.toFixed(1)})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -193,7 +257,7 @@ function ArenaContent() {
                 Prediction Horizon: 7 Days (Target Window)
               </div>
               <p className="text-slate-400 leading-relaxed text-[11px]">
-                Upon clicking "Submit & Lock Prediction", your guess is permanently recorded and locked against alteration. Points are calculated as: <code>Points = max(0, 100 - |Guess - Actual| × 3)</code> when the 7-day period concludes.
+                Upon clicking &quot;Submit &amp; Lock Prediction&quot;, your guess is permanently recorded and locked against alteration. Duplicate active guesses for the same title are blocked. Points are calculated as: <code>Points = max(0, 100 - |Guess - Actual| × 3)</code> when the 7-day period concludes.
               </p>
             </div>
 
@@ -213,7 +277,7 @@ function ArenaContent() {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !selectedTitleId || !playerHandle.trim()}
               className="w-full bg-yellow-400 hover:bg-yellow-300 disabled:opacity-50 text-slate-950 font-bold py-3.5 px-6 rounded-xl text-sm transition-all shadow-lg flex items-center justify-center gap-2"
             >
               <Lock className="w-4 h-4" />
@@ -229,7 +293,9 @@ function ArenaContent() {
             </h3>
 
             {userGuesses.length === 0 ? (
-              <p className="text-slate-400 text-xs py-4">You have not submitted any predictions yet. Lock your first guess above!</p>
+              <p className="text-slate-400 text-xs py-4">
+                No predictions recorded yet for handle <code className="text-slate-300">{playerHandle}</code>. Lock your first guess above!
+              </p>
             ) : (
               <div className="divide-y divide-slate-800/80">
                 {userGuesses.map((g) => (
@@ -250,7 +316,9 @@ function ArenaContent() {
                       <div className="text-[10px] text-slate-500 uppercase flex items-center gap-1 justify-end">
                         <Lock className="w-3 h-3 text-slate-400" />
                         {g.actual_score !== null ? (
-                          <span className="text-emerald-400 font-bold">Score: {g.accuracy_points} pts</span>
+                          <span className="text-emerald-400 font-bold">
+                            Actual: {g.actual_score} • {g.accuracy_points} pts
+                          </span>
                         ) : (
                           <span>Locked (Active)</span>
                         )}
@@ -263,7 +331,7 @@ function ArenaContent() {
           </div>
         </div>
 
-        {/* Community Leaderboard (Right 1 col) */}
+        {/* Real Persisted Community Leaderboard */}
         <div className="space-y-6">
           <div className="glass-panel rounded-2xl p-6 border border-cinemax-border space-y-4">
             <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
@@ -272,32 +340,45 @@ function ArenaContent() {
             </div>
 
             <p className="text-slate-400 text-xs leading-relaxed">
-              Top entertainment predictors ranked by cumulative accuracy points.
+              Verified community rankings calculated strictly from evaluated 7-day predictions.
             </p>
 
-            <div className="divide-y divide-slate-800/80">
-              <div className="py-2.5 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-yellow-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">1</span>
-                  <span className="text-white font-medium">arena_player_1</span>
-                </div>
-                <span className="font-mono font-bold text-emerald-400">97.0 pts</span>
+            {leaderboard.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-400 bg-slate-900/50 rounded-xl border border-slate-800/80 px-3">
+                No completed 7-day predictions have been resolved yet. Submit a forecast and check back after its target window concludes!
               </div>
-              <div className="py-2.5 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-slate-700 text-white font-bold text-[10px] flex items-center justify-center">2</span>
-                  <span className="text-slate-300 font-medium">cine_prophet</span>
-                </div>
-                <span className="font-mono font-bold text-slate-300">92.5 pts</span>
+            ) : (
+              <div className="divide-y divide-slate-800/80">
+                {leaderboard.map((entry, idx) => (
+                  <div key={entry.user_session_id} className="py-2.5 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`w-5 h-5 rounded-full font-bold text-[10px] flex items-center justify-center ${
+                          idx === 0
+                            ? "bg-yellow-400 text-slate-950"
+                            : idx === 1
+                            ? "bg-slate-400 text-slate-950"
+                            : idx === 2
+                            ? "bg-amber-700 text-white"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        {entry.rank ?? idx + 1}
+                      </span>
+                      <div>
+                        <span className="text-white font-medium block">{entry.user_session_id}</span>
+                        <span className="text-[10px] text-slate-500">
+                          {entry.total_guesses} resolved • avg {entry.avg_accuracy} pts
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-400">
+                      {entry.total_score.toFixed(1)} pts
+                    </span>
+                  </div>
+                ))}
               </div>
-              <div className="py-2.5 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-amber-800 text-white font-bold text-[10px] flex items-center justify-center">3</span>
-                  <span className="text-slate-300 font-medium">anime_radar</span>
-                </div>
-                <span className="font-mono font-bold text-slate-300">88.0 pts</span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

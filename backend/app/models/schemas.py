@@ -74,6 +74,7 @@ class PredictionResponse(BaseModel):
     uncertainty_lower: float | None = None
     uncertainty_upper: float | None = None
     model_version: str
+    forecast_status: str = "baseline_insufficient_history"
     contributing_factors: dict[str, float] = {}
     generated_at: datetime
 
@@ -138,10 +139,10 @@ class TitleDetailResponse(TitleSummaryResponse):
 
 
 class UserPredictionGuessCreate(BaseModel):
-    title_id: str
+    title_id: str = Field(..., min_length=1, max_length=64)
     predicted_score: float = Field(..., ge=0.0, le=100.0)
-    user_session_id: str = "anonymous_user"
-    horizon_days: int = 7
+    user_session_id: str = Field("anonymous_user", min_length=1, max_length=100)
+    horizon_days: int = Field(7, ge=1, le=30)
 
 
 class UserPredictionGuessResponse(BaseModel):
@@ -188,4 +189,7 @@ class RefreshStatusResponse(BaseModel):
     last_successful_refresh_ist: str
     last_successful_refresh_utc: str
     total_titles: int
+    total_episodes: int = 0
+    total_ratings: int = 0
+    total_predictions: int = 0
     active_sources: list[str]

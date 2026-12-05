@@ -187,6 +187,7 @@ class Prediction(Base):
     uncertainty_lower = Column(Float, nullable=True)
     uncertainty_upper = Column(Float, nullable=True)
     model_version = Column(String(100), nullable=False, default="baseline_ridge_v1")
+    forecast_status = Column(String(50), nullable=False, default="baseline_insufficient_history")
     contributing_factors_json = Column(Text, nullable=False, default="{}") # JSON of top factors
     generated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
@@ -210,6 +211,10 @@ class UserPredictionGuess(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     title = relationship("Title", back_populates="arena_guesses")
+
+    __table_args__ = (
+        Index("idx_arena_user_title", "user_session_id", "title_id"),
+    )
 
 
 class SourceRegistryEntry(Base):

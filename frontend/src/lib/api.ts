@@ -1,7 +1,12 @@
-const rawApiUrl = process.env.NEXT_PUBLIC_API_URL;
+const rawApiUrl =
+  process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_BASE_URL;
 const API_BASE_URL = rawApiUrl
-  ? (rawApiUrl.endsWith("/api") ? rawApiUrl : `${rawApiUrl.replace(/\/+$/, "")}/api`)
-  : (typeof window !== "undefined" ? "/api" : "http://localhost:8000/api");
+  ? rawApiUrl.endsWith("/api")
+    ? rawApiUrl
+    : `${rawApiUrl.replace(/\/+$/, "")}/api`
+  : typeof window !== "undefined"
+  ? "/api"
+  : "http://localhost:8000/api";
 
 export interface TitleSummary {
   id: string;
@@ -45,6 +50,19 @@ export interface EpisodeItem {
   source: string;
 }
 
+export interface SocialMetricItem {
+  platform: string;
+  post_count: number;
+  comment_count: number;
+  unique_discussions: number;
+  engagement_count: number;
+  positive_sentiment: number;
+  neutral_sentiment: number;
+  negative_sentiment: number;
+  observation_window: string;
+  collected_at: string;
+}
+
 export interface HistoricalObs {
   metric_name: string;
   metric_value: number;
@@ -73,6 +91,7 @@ export interface TitleDetail extends TitleSummary {
   unknown_total_episodes: boolean;
   ratings: RatingItem[];
   episodes: EpisodeItem[];
+  social_metrics: SocialMetricItem[];
   historical_observations: HistoricalObs[];
   latest_prediction: {
     id: string;
@@ -83,6 +102,7 @@ export interface TitleDetail extends TitleSummary {
     uncertainty_lower: number | null;
     uncertainty_upper: number | null;
     model_version: string;
+    forecast_status?: string;
     contributing_factors: Record<string, number>;
     generated_at: string;
   } | null;
@@ -123,7 +143,18 @@ export interface RefreshStatus {
   last_successful_refresh_ist: string;
   last_successful_refresh_utc: string;
   total_titles: number;
+  total_episodes?: number;
+  total_ratings?: number;
+  total_predictions?: number;
   active_sources: string[];
+}
+
+export interface LeaderboardEntry {
+  rank?: number;
+  user_session_id: string;
+  total_guesses: number;
+  total_score: number;
+  avg_accuracy: number;
 }
 
 export async function fetchTitles(params?: {
@@ -139,8 +170,8 @@ export async function fetchTitles(params?: {
   const query = new URLSearchParams();
   if (params?.type) query.append("type", params.type);
   if (params?.status) query.append("status", params.status);
-  if (params?.year_from) query.append("year_from", params.year_from.toString());
-  if (params?.year_to) query.append("year_to", params.year_to.toString());
+  if (params?.year_from !== undefined) query.append("year_from", params.year_from.toString());
+  if (params?.year_to !== undefined) query.append("year_to", params.year_to.toString());
   if (params?.genre) query.append("genre", params.genre);
   if (params?.search) query.append("search", params.search);
   if (params?.sort_by) query.append("sort_by", params.sort_by);
@@ -153,8 +184,10 @@ export async function fetchTitles(params?: {
   return res.json();
 }
 
-export async function fetchTrending(limit = 10): Promise<TitleSummary[]> {
-  const res = await fetch(`${API_BASE_URL}/titles/trending?limit=${limit}`);
+export async function fetchTrending(limit = 10, type?: string): Promise<TitleSummary[]> {
+  const query = new URLSearchParams({ limit: limit.toString() });
+  if (type && type !== "all") query.append("type", type);
+  const res = await fetch(`${API_BASE_URL}/titles/trending?${query.toString()}`);
   if (!res.ok) throw new Error(`Failed to fetch trending (HTTP ${res.status})`);
   return res.json();
 }
@@ -190,57 +223,53 @@ export async function fetchSourceRegistry(): Promise<SourceEntry[]> {
   return res.json();
 }
 
-export async function fetchRefreshStatus(): Promise<RefreshStatus | null> {
+export async function fetchRefreshStatus(): Promise<RefreshStatus> {
   const res = await fetch(`${API_BASE_URL}/refresh/status`);
   if (!res.ok) throw new Error(`Failed to fetch refresh status (HTTP ${res.status})`);
   return res.json();
 }
 
 export async function triggerRefresh(): Promise<any> {
-  try {
-    const res = await fetch(`${API_BASE_URL}/refresh/trigger`, { method: "POST" });
-    return res.json();
-  } catch (e) {
-    return { error: String(e) };
+  const res = await fetch(`${API_BASE_URL}/refresh/trigger`, { method: "POST" });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body.detail || `Refresh trigger failed (HTTP ${res.status})`);
   }
+  return body;
 }
 
 export async function submitArenaGuess(data: {
   title_id: string;
   predicted_score: number;
   user_session_id?: string;
+  horizon_days?: number;
 }): Promise<any> {
   const res = await fetch(`${API_BASE_URL}/arena/predict`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       ...data,
-      user_session_id: data.user_session_id || "arena_player_1"
-    })
+      user_session_id: data.user_session_id || "player_1",
+      horizon_days: data.horizon_days || 7,
+    }),
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail || "Submission failed");
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Submission failed (HTTP ${res.status})`);
   }
   return res.json();
 }
 
-export async function fetchUserGuesses(sessionId = "arena_player_1"): Promise<any[]> {
-  try {
-    const res = await fetch(`${API_BASE_URL}/arena/guesses?user_session_id=${sessionId}`);
-    if (!res.ok) return [];
-    return res.json();
-  } catch (e) {
-    return [];
-  }
+export async function fetchUserGuesses(sessionId = "player_1"): Promise<any[]> {
+  const res = await fetch(
+    `${API_BASE_URL}/arena/guesses?user_session_id=${encodeURIComponent(sessionId)}`
+  );
+  if (!res.ok) throw new Error(`Failed to fetch user guesses (HTTP ${res.status})`);
+  return res.json();
 }
 
-export async function fetchLeaderboard(): Promise<any[]> {
-  try {
-    const res = await fetch(`${API_BASE_URL}/arena/leaderboard`);
-    if (!res.ok) return [];
-    return res.json();
-  } catch (e) {
-    return [];
-  }
+export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
+  const res = await fetch(`${API_BASE_URL}/arena/leaderboard`);
+  if (!res.ok) throw new Error(`Failed to fetch leaderboard (HTTP ${res.status})`);
+  return res.json();
 }

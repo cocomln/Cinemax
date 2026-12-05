@@ -2,40 +2,37 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
   TrendingUp, Sparkles, Film, Tv, PlayCircle, Trophy,
-  ArrowUpRight, ArrowDownRight, Clock, ShieldCheck, ChevronRight,
+  ArrowUpRight, ArrowDownRight, Clock, ChevronRight,
   AlertCircle, RefreshCw
 } from "lucide-react";
 import {
-  fetchTrending, fetchBreakouts, fetchUpcoming, fetchPredictions,
+  fetchTrending, fetchUpcoming, fetchPredictions,
   fetchRefreshStatus, TitleSummary, RefreshStatus
 } from "@/lib/api";
 
 export default function Home() {
   const [trending, setTrending] = useState<TitleSummary[]>([]);
-  const [breakouts, setBreakouts] = useState<TitleSummary[]>([]);
   const [upcoming, setUpcoming] = useState<TitleSummary[]>([]);
   const [predictions, setPredictions] = useState<any[]>([]);
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatus | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const [loading, setLoading] = useState<boolean>(true);
+  const [categoryLoading, setCategoryLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadData() {
+  async function loadInitialData() {
     setLoading(true);
     setError(null);
     try {
-      const [trendData, breakData, upData, predData, refData] = await Promise.all([
-        fetchTrending(12),
-        fetchBreakouts(6),
+      const [trendData, upData, predData, refData] = await Promise.all([
+        fetchTrending(12, activeCategory === "all" ? undefined : activeCategory),
         fetchUpcoming(6),
         fetchPredictions("predicted_change"),
-        fetchRefreshStatus()
+        fetchRefreshStatus(),
       ]);
       setTrending(trendData);
-      setBreakouts(breakData);
       setUpcoming(upData);
       setPredictions(predData.slice(0, 6));
       setRefreshStatus(refData);
@@ -48,16 +45,23 @@ export default function Home() {
   }
 
   useEffect(() => {
-    loadData();
+    loadInitialData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filteredTrending = trending.filter((item) => {
-    if (activeCategory === "all") return true;
-    if (activeCategory === "movies") return item.type === "movie" || item.type === "anime_film";
-    if (activeCategory === "tv") return item.type === "tv_series";
-    if (activeCategory === "anime") return item.type.includes("anime") || item.type === "ova";
-    return true;
-  });
+  async function handleCategoryChange(categoryId: string) {
+    setActiveCategory(categoryId);
+    setCategoryLoading(true);
+    try {
+      const apiType = categoryId === "all" ? undefined : categoryId;
+      const data = await fetchTrending(12, apiType);
+      setTrending(data);
+    } catch (err: any) {
+      setError(err.message || "Failed to filter category rankings.");
+    } finally {
+      setCategoryLoading(false);
+    }
+  }
 
   return (
     <div className="space-y-12">
@@ -96,25 +100,37 @@ export default function Home() {
             </Link>
           </div>
 
-          {/* Quick Metrics Bar */}
+          {/* Real Persisted Database Metrics Bar */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-slate-800/80">
             <div>
               <div className="text-2xl font-black text-white font-mono">
-                {refreshStatus?.total_titles || 65}+
+                {refreshStatus ? refreshStatus.total_titles.toLocaleString() : "—"}
               </div>
-              <div className="text-xs text-slate-400">Verified Titles</div>
+              <div className="text-xs text-slate-400">Indexed Titles</div>
             </div>
             <div>
-              <div className="text-2xl font-black text-blue-400 font-mono">750+</div>
+              <div className="text-2xl font-black text-blue-400 font-mono">
+                {refreshStatus && refreshStatus.total_episodes !== undefined
+                  ? refreshStatus.total_episodes.toLocaleString()
+                  : "—"}
+              </div>
               <div className="text-xs text-slate-400">Tracked Episodes</div>
             </div>
             <div>
-              <div className="text-2xl font-black text-emerald-400 font-mono">0 - 100</div>
-              <div className="text-xs text-slate-400">Transparent Score</div>
+              <div className="text-2xl font-black text-emerald-400 font-mono">
+                {refreshStatus && refreshStatus.total_ratings !== undefined
+                  ? refreshStatus.total_ratings.toLocaleString()
+                  : "—"}
+              </div>
+              <div className="text-xs text-slate-400">Provenance Ratings</div>
             </div>
             <div>
-              <div className="text-2xl font-black text-indigo-400 font-mono">7-Day</div>
-              <div className="text-xs text-slate-400">Local ML Forecast</div>
+              <div className="text-2xl font-black text-indigo-400 font-mono">
+                {refreshStatus && refreshStatus.total_predictions !== undefined
+                  ? refreshStatus.total_predictions.toLocaleString()
+                  : "—"}
+              </div>
+              <div className="text-xs text-slate-400">Active 7d Forecasts</div>
             </div>
           </div>
         </div>
@@ -130,7 +146,7 @@ export default function Home() {
             </span>
           </div>
           <button
-            onClick={() => loadData()}
+            onClick={() => loadInitialData()}
             className="shrink-0 px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 rounded text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
           >
             <RefreshCw className="w-3 h-3" />
@@ -152,16 +168,16 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-cinemax-border text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-cinemax-border text-xs">
             {[
               { id: "all", label: "All Entertainment" },
-              { id: "movies", label: "Movies", icon: Film },
+              { id: "movie", label: "Movies", icon: Film },
               { id: "tv", label: "TV Series", icon: Tv },
-              { id: "anime", label: "Anime", icon: PlayCircle }
+              { id: "anime", label: "Anime", icon: PlayCircle },
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveCategory(tab.id)}
+                onClick={() => handleCategoryChange(tab.id)}
                 className={`px-3.5 py-1.5 rounded-lg font-medium transition-colors ${
                   activeCategory === tab.id
                     ? "bg-blue-600 text-white shadow-sm"
@@ -175,94 +191,96 @@ export default function Home() {
         </div>
 
         {/* Titles Grid / States */}
-        {loading ? (
+        {loading || categoryLoading ? (
           <div className="py-16 text-center text-slate-400 text-sm">
             <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mb-3"></div>
             <p>Loading measured popularity rankings...</p>
           </div>
-        ) : filteredTrending.length === 0 ? (
+        ) : trending.length === 0 ? (
           <div className="py-16 text-center text-slate-400 text-sm glass-panel rounded-xl border border-cinemax-border">
-            No entertainment titles available in this category yet.
+            No entertainment titles persisted in this category yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {filteredTrending.map((title) => (
-            <Link
-              key={title.id}
-              href={`/title/${title.id}`}
-              className="glass-panel group rounded-xl overflow-hidden hover:border-blue-500/50 hover:shadow-xl transition-all flex flex-col"
-            >
-              {/* Poster frame */}
-              <div className="relative aspect-[2/3] bg-slate-950 overflow-hidden">
-                {title.poster_url ? (
-                  <img
-                    src={title.poster_url}
-                    alt={title.canonical_title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-600 text-xs font-mono">
-                    No Poster Available
+            {trending.map((title) => (
+              <Link
+                key={title.id}
+                href={`/title/${title.id}`}
+                className="glass-panel group rounded-xl overflow-hidden hover:border-blue-500/50 hover:shadow-xl transition-all flex flex-col"
+              >
+                {/* Poster frame */}
+                <div className="relative aspect-[2/3] bg-slate-950 overflow-hidden">
+                  {title.poster_url ? (
+                    <img
+                      src={title.poster_url}
+                      alt={title.canonical_title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-slate-600 text-xs font-mono">
+                      No Poster Available
+                    </div>
+                  )}
+
+                  {/* Score pill */}
+                  <div className="absolute top-2.5 right-2.5 bg-slate-950/90 backdrop-blur-md border border-slate-700/80 px-2.5 py-1 rounded-lg text-xs font-mono font-bold text-blue-400 flex items-center gap-1">
+                    <span>Pop:</span>
+                    <span className="text-white text-sm">
+                      {title.current_popularity_score?.toFixed(1) ?? "0.0"}
+                    </span>
                   </div>
-                )}
 
-                {/* Score pill */}
-                <div className="absolute top-2.5 right-2.5 bg-slate-950/90 backdrop-blur-md border border-slate-700/80 px-2.5 py-1 rounded-lg text-xs font-mono font-bold text-blue-400 flex items-center gap-1">
-                  <span>Pop:</span>
-                  <span className="text-white text-sm">{title.current_popularity_score?.toFixed(1)}</span>
-                </div>
-
-                {/* Type badge */}
-                <div className="absolute bottom-2.5 left-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
-                  {title.type.replace("_", " ")}
-                </div>
-              </div>
-
-              {/* Title Content */}
-              <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
-                <div>
-                  <h3 className="font-bold text-white text-base line-clamp-1 group-hover:text-blue-400 transition-colors">
-                    {title.canonical_title}
-                  </h3>
-                  <div className="flex items-center gap-2 text-xs text-slate-400 mt-1">
-                    <span>{title.release_year || "TBA"}</span>
-                    {title.formatted_runtime && (
-                      <>
-                        <span>•</span>
-                        <span>{title.formatted_runtime}</span>
-                      </>
-                    )}
-                    <span>•</span>
-                    <span className="capitalize">{title.content_status}</span>
+                  {/* Type badge */}
+                  <div className="absolute bottom-2.5 left-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
+                    {title.type.replace("_", " ")}
                   </div>
                 </div>
 
-                {/* Velocity and genres */}
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800/80">
-                  <div className="flex items-center gap-1 font-mono text-xs">
-                    {title.popularity_growth_velocity >= 0 ? (
-                      <span className="text-emerald-400 flex items-center">
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                        +{title.popularity_growth_velocity.toFixed(1)}%
-                      </span>
-                    ) : (
-                      <span className="text-ruby flex items-center">
-                        <ArrowDownRight className="w-3.5 h-3.5" />
-                        {title.popularity_growth_velocity.toFixed(1)}%
-                      </span>
-                    )}
-                    <span className="text-slate-500 text-[10px]">vel</span>
+                {/* Title Content */}
+                <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                  <div>
+                    <h3 className="font-bold text-white text-base line-clamp-1 group-hover:text-blue-400 transition-colors">
+                      {title.canonical_title}
+                    </h3>
+                    <div className="flex items-center gap-2 text-xs text-slate-400 mt-1">
+                      <span>{title.release_year || "TBA"}</span>
+                      {title.formatted_runtime && (
+                        <>
+                          <span>•</span>
+                          <span>{title.formatted_runtime}</span>
+                        </>
+                      )}
+                      <span>•</span>
+                      <span className="capitalize">{title.content_status}</span>
+                    </div>
                   </div>
 
-                  <span className="text-[11px] text-slate-400 truncate max-w-[120px]">
-                    {title.genres.slice(0, 2).join(", ")}
-                  </span>
+                  {/* Velocity and genres */}
+                  <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800/80">
+                    <div className="flex items-center gap-1 font-mono text-xs">
+                      {(title.popularity_growth_velocity ?? 0) >= 0 ? (
+                        <span className="text-emerald-400 flex items-center">
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                          +{(title.popularity_growth_velocity ?? 0).toFixed(1)}%
+                        </span>
+                      ) : (
+                        <span className="text-ruby flex items-center">
+                          <ArrowDownRight className="w-3.5 h-3.5" />
+                          {(title.popularity_growth_velocity ?? 0).toFixed(1)}%
+                        </span>
+                      )}
+                      <span className="text-slate-500 text-[10px]">vel</span>
+                    </div>
+
+                    <span className="text-[11px] text-slate-400 truncate max-w-[120px]">
+                      {title.genres.slice(0, 2).join(", ")}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </Link>
-          ))}
-        </div>
+              </Link>
+            ))}
+          </div>
         )}
       </section>
 
@@ -283,71 +301,102 @@ export default function Home() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {predictions.map((p) => {
-            const isRising = p.predicted_change >= 0;
-            return (
-              <div key={p.id} className="glass-panel rounded-xl p-5 border border-cinemax-border space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                      {p.type.replace("_", " ")}
-                    </span>
-                    <h4 className="font-bold text-white text-base mt-2 line-clamp-1">
-                      {p.canonical_title}
-                    </h4>
-                  </div>
-                  <div className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold flex items-center gap-1 ${
-                    isRising ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" : "bg-ruby/10 text-ruby border border-ruby/20"
-                  }`}>
-                    {isRising ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-                    {isRising ? `+${p.predicted_change.toFixed(1)}` : p.predicted_change.toFixed(1)}
-                  </div>
-                </div>
-
-                {/* Score Projection Visual */}
-                <div className="bg-slate-900/90 rounded-lg p-3 border border-slate-800 space-y-2">
-                  <div className="flex justify-between items-center text-xs font-mono">
-                    <span className="text-slate-400">Current: <strong className="text-white">{p.current_score.toFixed(1)}</strong></span>
-                    <span className="text-indigo-400 font-bold">Predicted (7d): <strong className="text-white text-sm">{p.predicted_score.toFixed(1)}</strong></span>
-                  </div>
-                  <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-gradient-to-r from-blue-500 to-indigo-500 h-full rounded-full transition-all"
-                      style={{ width: `${Math.min(100, Math.max(0, p.predicted_score))}%` }}
-                    />
-                  </div>
-                  <div className="text-[11px] text-slate-400 flex justify-between">
-                    <span>Uncertainty Margin:</span>
-                    <span className="font-mono text-slate-300">[{p.uncertainty_lower?.toFixed(1)} - {p.uncertainty_upper?.toFixed(1)}]</span>
-                  </div>
-                </div>
-
-                {/* Top Factor Attribution */}
-                <div className="space-y-1 text-xs">
-                  <div className="text-slate-400 font-medium text-[11px]">Key Contributing Drivers:</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {Object.entries(p.contributing_factors || {}).map(([factor, val]) => {
-                      const numVal = Number(val);
-                      return (
-                        <span key={factor} className="px-2 py-0.5 rounded bg-slate-800 text-[11px] text-slate-300 border border-slate-700">
-                          {factor}: <strong className={numVal >= 0 ? "text-emerald-400" : "text-ruby"}>{numVal >= 0 ? `+${numVal}` : numVal}</strong>
+        {predictions.length === 0 ? (
+          <div className="py-12 text-center text-slate-400 text-sm glass-panel rounded-xl border border-cinemax-border">
+            {loading ? "Loading ML forecasts..." : "No active 7-day forecasts persisted yet."}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {predictions.map((p) => {
+              const isRising = p.predicted_change >= 0;
+              const isTrained = p.forecast_status === "ml_trained";
+              return (
+                <div key={p.id} className="glass-panel rounded-xl p-5 border border-cinemax-border space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                          {p.type.replace("_", " ")}
                         </span>
-                      );
-                    })}
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                            isTrained
+                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                              : "bg-slate-800 text-slate-400 border-slate-700"
+                          }`}
+                        >
+                          {isTrained ? "ML Trained" : "Baseline Heuristic"}
+                        </span>
+                      </div>
+                      <h4 className="font-bold text-white text-base mt-2 line-clamp-1">
+                        {p.canonical_title}
+                      </h4>
+                    </div>
+                    <div
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold flex items-center gap-1 ${
+                        isRising
+                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                          : "bg-ruby/10 text-ruby border border-ruby/20"
+                      }`}
+                    >
+                      {isRising ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                      {isRising ? `+${p.predicted_change.toFixed(1)}` : p.predicted_change.toFixed(1)}
+                    </div>
                   </div>
-                </div>
 
-                <Link
-                  href={`/title/${p.title_id}`}
-                  className="block text-center text-xs font-semibold text-blue-400 hover:text-blue-300 pt-2 border-t border-slate-800"
-                >
-                  View Full Title Intelligence →
-                </Link>
-              </div>
-            );
-          })}
-        </div>
+                  {/* Score Projection Visual */}
+                  <div className="bg-slate-900/90 rounded-lg p-3 border border-slate-800 space-y-2">
+                    <div className="flex justify-between items-center text-xs font-mono">
+                      <span className="text-slate-400">
+                        Current: <strong className="text-white">{p.current_score.toFixed(1)}</strong>
+                      </span>
+                      <span className="text-indigo-400 font-bold">
+                        Predicted (7d): <strong className="text-white text-sm">{p.predicted_score.toFixed(1)}</strong>
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-blue-500 to-indigo-500 h-full rounded-full transition-all"
+                        style={{ width: `${Math.min(100, Math.max(0, p.predicted_score))}%` }}
+                      />
+                    </div>
+                    <div className="text-[11px] text-slate-400 flex justify-between">
+                      <span>Uncertainty Margin:</span>
+                      <span className="font-mono text-slate-300">
+                        [{p.uncertainty_lower?.toFixed(1)} - {p.uncertainty_upper?.toFixed(1)}]
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Top Factor Attribution */}
+                  <div className="space-y-1 text-xs">
+                    <div className="text-slate-400 font-medium text-[11px]">Key Contributing Drivers:</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.entries(p.contributing_factors || {}).map(([factor, val]) => {
+                        const numVal = Number(val);
+                        return (
+                          <span key={factor} className="px-2 py-0.5 rounded bg-slate-800 text-[11px] text-slate-300 border border-slate-700">
+                            {factor}:{" "}
+                            <strong className={numVal >= 0 ? "text-emerald-400" : "text-ruby"}>
+                              {numVal >= 0 ? `+${numVal}` : numVal}
+                            </strong>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <Link
+                    href={`/title/${p.title_id}`}
+                    className="block text-center text-xs font-semibold text-blue-400 hover:text-blue-300 pt-2 border-t border-slate-800"
+                  >
+                    View Full Title Intelligence →
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Upcoming Radar & Prediction Arena Callout */}
@@ -362,29 +411,37 @@ export default function Home() {
             <span className="text-xs text-slate-400 font-mono">Announced & Future</span>
           </div>
 
-          <div className="divide-y divide-slate-800/80">
-            {upcoming.map((u) => (
-              <div key={u.id} className="py-3 flex items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <Link href={`/title/${u.id}`} className="font-semibold text-white hover:text-blue-400 text-sm">
-                    {u.canonical_title}
-                  </Link>
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span className="uppercase text-[10px] px-1.5 py-0.2 rounded bg-slate-800">{u.type.replace("_", " ")}</span>
-                    <span>Release: {u.release_date || "TBA 2025/2026"}</span>
+          {upcoming.length === 0 ? (
+            <p className="text-slate-400 text-xs py-6 text-center">
+              {loading ? "Loading upcoming titles..." : "No upcoming releases tracked yet."}
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-800/80">
+              {upcoming.map((u) => (
+                <div key={u.id} className="py-3 flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <Link href={`/title/${u.id}`} className="font-semibold text-white hover:text-blue-400 text-sm">
+                      {u.canonical_title}
+                    </Link>
+                    <div className="flex items-center gap-2 text-xs text-slate-400">
+                      <span className="uppercase text-[10px] px-1.5 py-0.2 rounded bg-slate-800">
+                        {u.type.replace("_", " ")}
+                      </span>
+                      <span>Release: {u.release_date || "TBA"}</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs font-mono font-bold text-yellow-400">
+                      Pop Seed: {u.current_popularity_score?.toFixed(1)}
+                    </div>
+                    <Link href={`/arena?title_id=${u.id}`} className="text-[11px] text-blue-400 hover:underline">
+                      Predict in Arena →
+                    </Link>
                   </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-xs font-mono font-bold text-yellow-400">
-                    Pop Seed: {u.current_popularity_score?.toFixed(1)}
-                  </div>
-                  <Link href={`/arena`} className="text-[11px] text-blue-400 hover:underline">
-                    Predict in Arena →
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Prediction Arena Promotion */}
@@ -395,7 +452,7 @@ export default function Home() {
             </div>
             <h3 className="text-xl font-bold text-white">Cinemax Prediction Arena</h3>
             <p className="text-slate-300 text-xs leading-relaxed">
-              Think you know which movie, anime, or show will blow up? Predict a title's 7-day popularity score, lock in your guess, and climb the community leaderboard.
+              Think you know which movie, anime, or show will blow up? Predict a title&apos;s 7-day popularity score, lock in your guess, and climb the community leaderboard.
             </p>
           </div>
 

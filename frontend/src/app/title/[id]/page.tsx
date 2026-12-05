@@ -4,10 +4,30 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
-  Star, ExternalLink, Calendar, Clock, Film, Tv, PlayCircle,
-  TrendingUp, Sparkles, Trophy, ArrowUpRight, ArrowDownRight,
-  ShieldCheck, Info, CheckCircle2, AlertCircle
+  Star,
+  ExternalLink,
+  Clock,
+  Tv,
+  TrendingUp,
+  Sparkles,
+  Trophy,
+  ArrowUpRight,
+  ArrowDownRight,
+  AlertCircle,
+  MessageSquare,
+  Activity,
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from "recharts";
 import { fetchTitleDetail, TitleDetail } from "@/lib/api";
 
 export default function TitleDetailPage() {
@@ -36,6 +56,7 @@ export default function TitleDetailPage() {
 
   useEffect(() => {
     loadDetail();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [titleId]);
 
   if (loading) {
@@ -85,6 +106,27 @@ export default function TitleDetailPage() {
   const breakdown = title.popularity_breakdown;
   const prediction = title.latest_prediction;
 
+  const historyData = (title.historical_observations || [])
+    .filter((o) => o.metric_name === "popularity_score")
+    .map((o) => ({
+      date: new Date(o.timestamp).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      }),
+      score: Number(o.metric_value.toFixed(1)),
+      status: o.data_quality_status,
+    }));
+
+  const componentChartData = breakdown
+    ? [
+        { name: "Volume (30%)", value: breakdown.recent_volume_score },
+        { name: "Growth (25%)", value: breakdown.growth_velocity_score },
+        { name: "Engage (20%)", value: breakdown.engagement_score },
+        { name: "Breadth (15%)", value: breakdown.source_breadth_score },
+        { name: "Sustained (10%)", value: breakdown.sustained_activity_score },
+      ]
+    : [];
+
   return (
     <div className="space-y-10">
       {/* Breadcrumb */}
@@ -115,7 +157,6 @@ export default function TitleDetailPage() {
               )}
             </div>
 
-            {/* Quick Prediction Arena Button */}
             <div className="mt-4">
               <Link
                 href={`/arena?title_id=${title.id}`}
@@ -156,7 +197,6 @@ export default function TitleDetailPage() {
               )}
             </div>
 
-            {/* Key Facts Pill Row */}
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300 border-y border-slate-800 py-3">
               <div>
                 <span className="text-slate-500 mr-1.5">Release Date:</span>
@@ -174,7 +214,6 @@ export default function TitleDetailPage() {
               )}
             </div>
 
-            {/* Synopsis */}
             {title.synopsis && (
               <div className="space-y-1">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Overview</h4>
@@ -184,8 +223,7 @@ export default function TitleDetailPage() {
               </div>
             )}
 
-            {/* TV & Anime Episode Provenance Banner */}
-            {(title.type.includes("tv") || title.type.includes("anime")) && (
+            {(title.type.includes("tv") || title.type.includes("anime") || title.type === "ova" || title.type === "ona") && (
               <div className="bg-slate-900/90 rounded-xl p-4 border border-slate-800 text-xs space-y-2">
                 <div className="font-semibold text-white flex items-center gap-2">
                   <Tv className="w-4 h-4 text-blue-400" />
@@ -225,7 +263,7 @@ export default function TitleDetailPage() {
 
       {/* Grid: Popularity Score Engine & 7-Day ML Prediction */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Popularity Engine Breakdown */}
+        {/* Popularity Engine Breakdown + Chart */}
         <section className="glass-panel rounded-2xl p-6 border border-cinemax-border space-y-5">
           <div className="flex items-center justify-between border-b border-slate-800 pb-4">
             <div>
@@ -242,62 +280,31 @@ export default function TitleDetailPage() {
             </span>
           </div>
 
-          {/* Breakdown Component Bars */}
           {breakdown && (
-            <div className="space-y-3.5 text-xs">
-              <div>
-                <div className="flex justify-between text-slate-300 mb-1">
-                  <span>Recent Discussion Volume (30% weight)</span>
-                  <span className="font-mono font-bold text-white">{breakdown.recent_volume_score} / 100</span>
-                </div>
-                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div className="bg-blue-500 h-full rounded-full" style={{ width: `${breakdown.recent_volume_score}%` }} />
-                </div>
+            <div className="space-y-4">
+              <div className="h-44 w-full bg-slate-900/70 rounded-xl p-3 border border-slate-800">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={componentChartData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 10 }} />
+                    <YAxis domain={[0, 100]} tick={{ fill: "#94a3b8", fontSize: 10 }} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: "#0f172a", borderColor: "#334155", fontSize: "12px" }}
+                      labelStyle={{ color: "#f8fafc" }}
+                    />
+                    <Bar dataKey="value" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
 
-              <div>
-                <div className="flex justify-between text-slate-300 mb-1">
-                  <span>Mention Growth Velocity (25% weight)</span>
-                  <span className="font-mono font-bold text-white">{breakdown.growth_velocity_score} / 100</span>
-                </div>
-                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div className="bg-indigo-500 h-full rounded-full" style={{ width: `${breakdown.growth_velocity_score}%` }} />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-slate-300 mb-1">
-                  <span>Discussion Engagement (20% weight)</span>
-                  <span className="font-mono font-bold text-white">{breakdown.engagement_score} / 100</span>
-                </div>
-                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${breakdown.engagement_score}%` }} />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-slate-300 mb-1">
-                  <span>Cross-Source Breadth (15% weight)</span>
-                  <span className="font-mono font-bold text-white">{breakdown.source_breadth_score} / 100</span>
-                </div>
-                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div className="bg-purple-500 h-full rounded-full" style={{ width: `${breakdown.source_breadth_score}%` }} />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-slate-300 mb-1">
-                  <span>Sustained Historical Baseline (10% weight)</span>
-                  <span className="font-mono font-bold text-white">{breakdown.sustained_activity_score} / 100</span>
-                </div>
-                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div className="bg-yellow-500 h-full rounded-full" style={{ width: `${breakdown.sustained_activity_score}%` }} />
-                </div>
-              </div>
-
-              <div className="flex justify-between items-center pt-3 border-t border-slate-800 text-[11px] text-slate-400">
-                <span>Source Coverage: <strong>{((breakdown.source_coverage || 0.5) * 100).toFixed(0)}%</strong></span>
-                <span>Data Sufficiency: <strong className="text-emerald-400">Verified Real Data</strong></span>
+              <div className="flex justify-between items-center pt-2 border-t border-slate-800 text-[11px] text-slate-400">
+                <span>Source Coverage: <strong>{((breakdown.source_coverage || 0) * 100).toFixed(0)}%</strong></span>
+                <span>
+                  Data Sufficiency:{" "}
+                  <strong className={breakdown.has_sufficient_data ? "text-emerald-400" : "text-amber-400"}>
+                    {breakdown.has_sufficient_data ? "Verified Real Data" : "Insufficient Data"}
+                  </strong>
+                </span>
               </div>
             </div>
           )}
@@ -312,22 +319,24 @@ export default function TitleDetailPage() {
                 7-Day Popularity Forecast
               </h3>
               <p className="text-slate-400 text-xs mt-0.5">
-                Local Scikit-Learn regression trained on time-lagged historical features.
+                Local Scikit-Learn Ridge / Random Forest pipeline using time-lagged historical features.
               </p>
             </div>
-            {prediction && (
-              <span className={`px-2.5 py-1 rounded-full text-xs font-mono font-bold flex items-center gap-1 ${
-                prediction.predicted_change >= 0
-                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                  : "bg-ruby/10 text-ruby border border-ruby/20"
-              }`}>
+            {prediction && prediction.forecast_status !== "unavailable" && (
+              <span
+                className={`px-2.5 py-1 rounded-full text-xs font-mono font-bold flex items-center gap-1 ${
+                  prediction.predicted_change >= 0
+                    ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                    : "bg-ruby/10 text-ruby border border-ruby/20"
+                }`}
+              >
                 {prediction.predicted_change >= 0 ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
                 {prediction.predicted_change >= 0 ? `+${prediction.predicted_change.toFixed(1)}` : prediction.predicted_change.toFixed(1)}
               </span>
             )}
           </div>
 
-          {prediction ? (
+          {prediction && prediction.forecast_status !== "unavailable" ? (
             <div className="space-y-4">
               <div className="bg-slate-900/90 rounded-xl p-4 border border-slate-800 grid grid-cols-2 gap-4">
                 <div>
@@ -346,18 +355,25 @@ export default function TitleDetailPage() {
 
               <div className="text-xs text-slate-400 space-y-1">
                 <div className="flex justify-between">
+                  <span>Forecast Mode:</span>
+                  <span className="font-mono text-slate-200">
+                    {prediction.forecast_status === "ml_trained"
+                      ? "Trained ML Model"
+                      : "Baseline Heuristic (Insufficient >=7d History)"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
                   <span>Confidence Interval (95% bounds):</span>
                   <span className="font-mono text-slate-200">
                     [{prediction.uncertainty_lower?.toFixed(1)} — {prediction.uncertainty_upper?.toFixed(1)}]
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Model Engine:</span>
+                  <span>Model Version:</span>
                   <span className="font-mono text-slate-300">{prediction.model_version}</span>
                 </div>
               </div>
 
-              {/* Contributing Drivers */}
               <div className="space-y-2 pt-2 border-t border-slate-800">
                 <div className="text-xs font-semibold text-white">Strongest Contributing Factors:</div>
                 <div className="space-y-1.5">
@@ -374,20 +390,109 @@ export default function TitleDetailPage() {
                   })}
                 </div>
               </div>
-
-              <p className="text-[11px] text-slate-500 italic pt-2">
-                * Note: Popularity predictions are machine-learning statistical estimates, not financial or critical guarantees.
-              </p>
             </div>
           ) : (
             <div className="py-12 text-center text-slate-400 text-xs">
-              Insufficient historical observations to generate a calibrated ML prediction.
+              Forecast unavailable: insufficient historical popularity snapshots to compute a calibrated projection.
             </div>
           )}
         </section>
       </div>
 
-      {/* Multi-Source Ratings Grid (Prompt Section 9) */}
+      {/* Historical Popularity Trend Chart */}
+      <section className="glass-panel rounded-2xl p-6 border border-cinemax-border space-y-4">
+        <div className="border-b border-slate-800 pb-4 flex items-center justify-between">
+          <div>
+            <h3 className="text-xl font-bold text-white flex items-center gap-2">
+              <Activity className="w-5 h-5 text-emerald-400" />
+              Historical Popularity Timeline
+            </h3>
+            <p className="text-slate-400 text-xs mt-0.5">
+              Persisted daily observations recorded by scheduled midnight IST ingestion runs.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-400">{historyData.length} snapshot(s)</span>
+        </div>
+
+        {historyData.length >= 2 ? (
+          <div className="h-64 w-full bg-slate-900/60 rounded-xl p-4 border border-slate-800">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={historyData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="popTrendGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="date" tick={{ fill: "#94a3b8", fontSize: 11 }} />
+                <YAxis domain={[0, 100]} tick={{ fill: "#94a3b8", fontSize: 11 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: "#0f172a", borderColor: "#334155", fontSize: "12px" }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="score"
+                  stroke="#10b981"
+                  strokeWidth={2}
+                  fillOpacity={1}
+                  fill="url(#popTrendGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="py-10 text-center text-slate-400 text-xs bg-slate-900/50 rounded-xl border border-slate-800/80">
+            {historyData.length === 1
+              ? `Initial baseline snapshot recorded (${historyData[0].date}: ${historyData[0].score} / 100). Multi-day trend chart will render after additional midnight refresh runs.`
+              : "No historical popularity snapshots recorded yet."}
+          </div>
+        )}
+      </section>
+
+      {/* Social Discussion & Sentiment Activity */}
+      {title.social_metrics && title.social_metrics.length > 0 && (
+        <section className="glass-panel rounded-2xl p-6 border border-cinemax-border space-y-4">
+          <div className="border-b border-slate-800 pb-4">
+            <h3 className="text-xl font-bold text-white flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-blue-400" />
+              Observed Social & Community Activity
+            </h3>
+            <p className="text-slate-400 text-xs mt-0.5">
+              Aggregated discussion metrics and local lexicon sentiment analysis (zero paid LLMs).
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {title.social_metrics.map((sm, idx) => (
+              <div key={`${sm.platform}-${idx}`} className="bg-slate-900/90 rounded-xl p-4 border border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white uppercase tracking-wider">{sm.platform}</span>
+                  <span className="text-slate-500 font-mono">{sm.observation_window}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1 font-mono">
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Posts / Trending</span>
+                    <strong className="text-blue-400">{sm.post_count.toLocaleString()}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Engagement</span>
+                    <strong className="text-emerald-400">{sm.engagement_count.toLocaleString()}</strong>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-400 pt-2 border-t border-slate-800 flex justify-between">
+                  <span>Sentiment (+/0/-):</span>
+                  <span className="font-mono text-slate-300">
+                    {(sm.positive_sentiment * 100).toFixed(0)}% / {(sm.neutral_sentiment * 100).toFixed(0)}% / {(sm.negative_sentiment * 100).toFixed(0)}%
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Multi-Source Ratings Grid */}
       <section className="glass-panel rounded-2xl p-6 border border-cinemax-border space-y-5">
         <div className="border-b border-slate-800 pb-4">
           <h3 className="text-xl font-bold text-white flex items-center gap-2">
@@ -409,11 +514,13 @@ export default function TitleDetailPage() {
               <div key={r.id} className="bg-slate-900/90 rounded-xl p-4 border border-slate-800 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-white text-sm">{r.source_name}</span>
-                  <span className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded ${
-                    r.rating_type === "critic"
-                      ? "bg-purple-500/20 text-purple-300 border border-purple-500/30"
-                      : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
-                  }`}>
+                  <span
+                    className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded ${
+                      r.rating_type === "critic"
+                        ? "bg-purple-500/20 text-purple-300 border border-purple-500/30"
+                        : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
+                    }`}
+                  >
                     {r.rating_type}
                   </span>
                 </div>
@@ -454,7 +561,7 @@ export default function TitleDetailPage() {
         )}
       </section>
 
-      {/* Episode Guide (For TV & Anime) */}
+      {/* Episode Guide */}
       {title.episodes.length > 0 && (
         <section className="glass-panel rounded-2xl p-6 border border-cinemax-border space-y-4">
           <div className="flex items-center justify-between border-b border-slate-800 pb-4">

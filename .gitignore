@@ -25,6 +25,10 @@ node_modules/
 .next/
 out/
 coverage/
+*.tsbuildinfo
+
+# ML runtime artifacts
+backend/models_store/
 
 # OS / Editor
 .DS_Store
